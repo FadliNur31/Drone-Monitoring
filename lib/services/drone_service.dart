@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/flood_report.dart';
 
 class DroneService {
-  static const String baseUrl = 'https://api-drone.heivet.com/api';
+  static final SupabaseClient _supabase = Supabase.instance.client;
 
   static Future<Map<String, dynamic>> registerDrone({
     required String droneId,
@@ -12,88 +11,58 @@ class DroneService {
     required String location,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/register-drone'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'drone_id': droneId,
-          'name': name,
-          'type': type,
-          'location': location,
-        }),
-      );
+      await _supabase.from('drones').insert({
+        'drone_id': droneId,
+        'name': name,
+        'type': type,
+        'location': location,
+        'is_active': false,
+        'latitude': 0,
+        'longitude': 0,
+      });
 
-      final data = jsonDecode(response.body);
-
-      if (response.statusCode == 201) {
-        return {'success': true, 'message': data['message']};
-      } else {
-        final errors = data['errors'];
-        String errorMsg = 'Terjadi kesalahan';
-        if (errors != null) {
-          errorMsg = errors.values.first[0];
-        }
-        return {'success': false, 'message': errorMsg};
-      }
+      return {'success': true, 'message': 'Drone berhasil didaftarkan'};
+    } on PostgrestException catch (e) {
+      return {'success': false, 'message': e.message};
     } catch (e) {
-      return {'success': false, 'message': 'Tidak dapat terhubung ke server'};
+      return {'success': false, 'message': 'Terjadi kesalahan: $e'};
     }
   }
 
   static Future<List<Map<String, dynamic>>> getActiveDrones() async {
     try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/drones'), // ← ganti dari /active-drones
-        headers: {'Content-Type': 'application/json'},
-      );
+      final data = await _supabase.from('drones').select().order('id');
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List list = data['data'];
-        return list.map((e) => e as Map<String, dynamic>).toList();
-      } else {
-        return [];
-      }
+      return List<Map<String, dynamic>>.from(data);
     } catch (e) {
+      print(e);
       return [];
     }
   }
 
   static Future<List<FloodReport>> getFloodReports() async {
     try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/flood-reports'),
-        headers: {'Accept': 'application/json'},
-      );
+      final data = await _supabase
+          .from('flood_reports')
+          .select()
+          .order('waktu', ascending: false);
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List list = data['data'];
-        return list.map((e) => FloodReport.fromJson(e)).toList();
-      } else {
-        return [];
-      }
+      return data.map<FloodReport>((e) => FloodReport.fromJson(e)).toList();
     } catch (e) {
+      print(e);
       return [];
     }
   }
 
   static Future<Map<String, dynamic>> deleteDrone(int id) async {
     try {
-      final response = await http.delete(
-        Uri.parse('$baseUrl/delete-drone/$id'), // pakai int id
-        headers: {'Accept': 'application/json'},
-      );
+      await _supabase.from('drones').delete().eq('id', id);
 
-      final data = jsonDecode(response.body);
-
-      if (response.statusCode == 200) {
-        return {'success': true, 'message': data['message']};
-      } else {
-        return {'success': false, 'message': data['message'] ?? 'Gagal menghapus drone'};
-      }
+      return {'success': true, 'message': 'Drone berhasil dihapus'};
+    } on PostgrestException catch (e) {
+      return {'success': false, 'message': e.message};
     } catch (e) {
-      return {'success': false, 'message': 'Tidak dapat terhubung ke server'};
+      return {'success': false, 'message': 'Terjadi kesalahan: $e'};
     }
   }
 }

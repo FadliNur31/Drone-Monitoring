@@ -37,9 +37,7 @@ class WebSocketService {
     print('[WS] Connecting...');
   }
 
-  static void subscribeToMonitor({
-    required Function(dynamic) onStatusChanged,
-  }) {
+  static void subscribeToMonitor({required Function(dynamic) onStatusChanged}) {
     if (_client == null) return;
 
     final channel = _client!.publicChannel('drones-monitor');
@@ -49,7 +47,8 @@ class WebSocketService {
     _client!.eventStream.listen((event) {
       // print('[WS] RAW EVENT: ${event.name} | channel: ${event.channelName} | data: ${event.data}');
 
-      if (event.channelName == 'drones-monitor' && event.name == 'status.changed') {
+      if (event.channelName == 'drones-monitor' &&
+          event.name == 'status.changed') {
         print('[WS] StatusChanged → ${event.data}');
         onStatusChanged(event.data);
       }
@@ -59,10 +58,10 @@ class WebSocketService {
   }
 
   static void subscribeToDrone(
-      String droneId, {
-        required Function(dynamic) onDroneMovement,
-        required Function(dynamic) onFloodImageCaptured,
-      }) {
+    String droneId, {
+    required Function(dynamic) onDroneMovement,
+    required Function(dynamic) onFloodImageCaptured,
+  }) {
     if (_client == null) return;
 
     final channelName = 'drone.$droneId';

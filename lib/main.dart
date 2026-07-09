@@ -2,20 +2,19 @@ import 'package:flutter/material.dart';
 import 'constants/app_colors.dart';
 import 'screens/home_screen.dart';
 import 'screens/map_screen.dart';
-import 'dart:io';
-import 'services/http_override.dart';
-import 'services/websocket_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = MyHttpOverrides();
-  WebSocketService.init(
-    onConnected: () {
-      // Subscribe drones-monitor setelah WebSocket confirmed connected
-      // Ini akan dipakai oleh HomeScreen untuk update status real-time
-      print('[WS] Ready — drones-monitor akan disubscribe oleh HomeScreen');
-    },
+
+  await Supabase.initialize(
+    url: 'https://mgaakwpqzkjtubqpjngw.supabase.co',
+    publishableKey: 'sb_publishable_4pgqLYLW96N6_3luPCnBHQ_roAqsjM_',
   );
+
+  final data = await Supabase.instance.client.from('drones').select();
+
+  print(data);
   runApp(const MyApp());
 }
 
@@ -47,10 +46,7 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    MapScreen(),
-  ];
+  final List<Widget> _screens = const [HomeScreen(), MapScreen()];
 
   @override
   Widget build(BuildContext context) {

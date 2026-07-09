@@ -19,6 +19,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   bool _isError = false;
 
+  int _notificationCount = 0;
+  List<String> _notifications = [];
+
   @override
   void initState() {
     super.initState();
@@ -50,18 +53,43 @@ class _HomeScreenState extends State<HomeScreen> {
       onStatusChanged: (data) {
         if (!mounted || data == null) return;
 
-        final Map<String, dynamic> parsed =
-        data is String ? jsonDecode(data) : Map<String, dynamic>.from(data);
+        final Map<String, dynamic> parsed = data is String
+            ? jsonDecode(data)
+            : Map<String, dynamic>.from(data);
 
         print('[WS] Status changed: $parsed');
 
         final int? droneDbId = parsed['id'];
-        final bool isOnline = parsed['status'] == 1 ||
+        final bool isOnline =
+            parsed['status'] == 1 ||
             parsed['status'] == 'ONLINE' ||
             parsed['status'] == true;
 
         // Update status drone langsung tanpa fetch ulang
         setState(() {
+          _notificationCount++;
+
+          final droneName = _drones
+              .firstWhere(
+                (d) => d.dbId == droneDbId,
+                orElse: () => Drone(
+                  dbId: droneDbId,
+                  id: "",
+                  name: "Drone",
+                  type: "",
+                  isActive: isOnline,
+                  latitude: 0,
+                  longitude: 0,
+                  location: "",
+                ),
+              )
+              .name;
+
+          _notifications.insert(
+            0,
+            "$droneName ${isOnline ? 'ONLINE' : 'OFFLINE'}",
+          );
+
           _drones = _drones.map((d) {
             if (d.dbId == droneDbId) {
               return Drone(
@@ -144,6 +172,81 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Stack(
+              children: [
+                IconButton(
+                  icon: const Icon(
+                    Icons.notifications_outlined,
+                    color: Colors.black87,
+                  ),
+                  onPressed: () {
+                    showDialog(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: const Text("Notifikasi"),
+                        content: SizedBox(
+                          width: double.maxFinite,
+                          child: _notifications.isEmpty
+                              ? const Text("Belum ada notifikasi.")
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: _notifications.length,
+                                  itemBuilder: (_, index) {
+                                    return ListTile(
+                                      leading: const Icon(Icons.notifications),
+                                      title: Text(_notifications[index]),
+                                    );
+                                  },
+                                ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              setState(() {
+                                _notificationCount = 0;
+                              });
+                            },
+                            child: const Text("Tutup"),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
+                if (_notificationCount > 0)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      constraints: const BoxConstraints(
+                        minWidth: 18,
+                        minHeight: 18,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        _notificationCount > 99 ? "99+" : "$_notificationCount",
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -161,10 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const Text(
               'Welcome',
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
+              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 24),
             // Konten utama
@@ -205,7 +305,11 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.flight_land, size: 48, color: AppColors.textSecondary),
+            const Icon(
+              Icons.flight_land,
+              size: 48,
+              color: AppColors.textSecondary,
+            ),
             const SizedBox(height: 12),
             const Text(
               'Belum ada drone terdaftar',
@@ -217,7 +321,10 @@ class _HomeScreenState extends State<HomeScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
               ),
-              child: const Text('Coba Lagi', style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'Coba Lagi',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -232,8 +339,8 @@ class _HomeScreenState extends State<HomeScreen> {
         itemCount: _drones.length,
         itemBuilder: (context, index) {
           return DroneCard(
-              drone: _drones[index],
-              onDelete: () => _deleteDrone(_drones[index]),
+            drone: _drones[index],
+            onDelete: () => _deleteDrone(_drones[index]),
           );
         },
       ),
