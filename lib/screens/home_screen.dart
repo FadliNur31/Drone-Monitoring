@@ -4,8 +4,9 @@ import '../models/drone.dart';
 import '../widgets/drone_card.dart';
 import '../widgets/add_drone_sheet.dart';
 import '../services/drone_service.dart';
-import 'dart:convert';
-import '../services/websocket_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'history_screen.dart';
+import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -21,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   int _notificationCount = 0;
   List<String> _notifications = [];
+  RealtimeChannel? _droneChannel;
 
   @override
   void initState() {
@@ -31,6 +33,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    if (_droneChannel != null) {
+      Supabase.instance.client.removeChannel(_droneChannel!);
+    }
     super.dispose();
   }
 
@@ -49,65 +54,60 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _subscribeToMonitor() {
-    WebSocketService.subscribeToMonitor(
-      onStatusChanged: (data) {
-        if (!mounted || data == null) return;
+    _droneChannel = Supabase.instance.client
+        .channel('drone-status')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'drones',
+          callback: (payload) {
+            print("===== REALTIME =====");
+            print("Event : ${payload.eventType}");
+            print("New   : ${payload.newRecord}");
+            print("Old   : ${payload.oldRecord}");
 
-        final Map<String, dynamic> parsed = data is String
-            ? jsonDecode(data)
-            : Map<String, dynamic>.from(data);
+            if (!mounted) return;
 
-        print('[WS] Status changed: $parsed');
+            final data = payload.newRecord;
 
-        final int? droneDbId = parsed['id'];
-        final bool isOnline =
-            parsed['status'] == 1 ||
-            parsed['status'] == 'ONLINE' ||
-            parsed['status'] == true;
+            final int? droneDbId = data['id'];
+            final bool isOnline = data['is_active'] == true;
 
-        // Update status drone langsung tanpa fetch ulang
-        setState(() {
-          _notificationCount++;
+            final index = _drones.indexWhere((d) => d.dbId == droneDbId);
 
-          final droneName = _drones
-              .firstWhere(
-                (d) => d.dbId == droneDbId,
-                orElse: () => Drone(
-                  dbId: droneDbId,
-                  id: "",
-                  name: "Drone",
-                  type: "",
-                  isActive: isOnline,
-                  latitude: 0,
-                  longitude: 0,
-                  location: "",
-                ),
-              )
-              .name;
+            if (index == -1) return;
 
-          _notifications.insert(
-            0,
-            "$droneName ${isOnline ? 'ONLINE' : 'OFFLINE'}",
-          );
+            final oldDrone = _drones[index];
 
-          _drones = _drones.map((d) {
-            if (d.dbId == droneDbId) {
-              return Drone(
-                dbId: d.dbId,
-                id: d.id,
-                name: d.name,
-                type: d.type,
-                isActive: isOnline,
-                latitude: d.latitude,
-                longitude: d.longitude,
-                location: d.location,
+            // Hanya kirim notifikasi jika status berubah
+            if (oldDrone.isActive != isOnline) {
+              _notificationCount++;
+
+              _notifications.insert(
+                0,
+                "${oldDrone.name} ${isOnline ? 'ONLINE' : 'OFFLINE'}",
               );
             }
-            return d;
-          }).toList();
+
+            // Update data drone
+            setState(() {
+              _drones[index] = Drone(
+                dbId: oldDrone.dbId,
+                id: oldDrone.id,
+                name: oldDrone.name,
+                type: oldDrone.type,
+                isActive: isOnline,
+                latitude: oldDrone.latitude,
+                longitude: oldDrone.longitude,
+                location: oldDrone.location,
+              );
+            });
+          },
+        )
+        .subscribe((status, error) {
+          print("STATUS : $status");
+          print("ERROR  : $error");
         });
-      },
-    );
   }
 
   Future<void> _deleteDrone(Drone drone) async {
@@ -173,79 +173,121 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Stack(
-              children: [
-                IconButton(
-                  icon: const Icon(
-                    Icons.notifications_outlined,
-                    color: Colors.black87,
-                  ),
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (_) => AlertDialog(
-                        title: const Text("Notifikasi"),
-                        content: SizedBox(
-                          width: double.maxFinite,
-                          child: _notifications.isEmpty
-                              ? const Text("Belum ada notifikasi.")
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  itemCount: _notifications.length,
-                                  itemBuilder: (_, index) {
-                                    return ListTile(
-                                      leading: const Icon(Icons.notifications),
-                                      title: Text(_notifications[index]),
-                                    );
-                                  },
-                                ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () {
-                              Navigator.pop(context);
-                              setState(() {
-                                _notificationCount = 0;
-                              });
-                            },
-                            child: const Text("Tutup"),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+          // NOTIFIKASI
+          Stack(
+            children: [
+              IconButton(
+                icon: const Icon(
+                  Icons.notifications_outlined,
+                  color: Colors.black87,
                 ),
+                onPressed: () {
+                  setState(() {
+                    _notificationCount = 0;
+                  });
 
-                if (_notificationCount > 0)
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      constraints: const BoxConstraints(
-                        minWidth: 18,
-                        minHeight: 18,
+                  showDialog(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text("Notifikasi"),
+                      content: SizedBox(
+                        width: double.maxFinite,
+                        child: _notifications.isEmpty
+                            ? const Text("Belum ada notifikasi.")
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: _notifications.length,
+                                itemBuilder: (_, index) {
+                                  return ListTile(
+                                    leading: const Icon(Icons.notifications),
+                                    title: Text(_notifications[index]),
+                                  );
+                                },
+                              ),
                       ),
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        _notificationCount > 99 ? "99+" : "$_notificationCount",
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text("Tutup"),
                         ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+
+              if (_notificationCount > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(
+                      minWidth: 18,
+                      minHeight: 18,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      _notificationCount > 99 ? "99+" : "$_notificationCount",
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
+
+          // LOGOUT
+          IconButton(
+            icon: const Icon(Icons.logout_rounded, color: Colors.red),
+            tooltip: "Logout",
+            onPressed: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text("Logout"),
+                  content: const Text("Apakah Anda yakin ingin logout?"),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text("Batal"),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red,
+                      ),
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text(
+                        "Logout",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+              if (confirm != true) return;
+
+              await Supabase.instance.client.auth.signOut();
+
+              if (!mounted) return;
+
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          ),
+
+          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
@@ -254,18 +296,50 @@ class _HomeScreenState extends State<HomeScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 24),
-            const Text(
-              'Hi, Hotman!',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
+
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hi, Hotman!',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Welcome',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+
+                IconButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.history,
+                    color: Color.fromARGB(255, 138, 139, 143),
+                    size: 30,
+                  ),
+                  tooltip: "History",
+                ),
+              ],
             ),
-            const Text(
-              'Welcome',
-              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-            ),
+
             const SizedBox(height: 24),
             // Konten utama
             Expanded(child: _buildBody()),

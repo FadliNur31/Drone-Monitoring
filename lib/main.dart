@@ -3,6 +3,7 @@ import 'constants/app_colors.dart';
 import 'screens/home_screen.dart';
 import 'screens/map_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'screens/login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,14 +13,15 @@ Future<void> main() async {
     publishableKey: 'sb_publishable_4pgqLYLW96N6_3luPCnBHQ_roAqsjM_',
   );
 
-  final data = await Supabase.instance.client.from('drones').select();
+  final session = Supabase.instance.client.auth.currentSession;
 
-  print(data);
-  runApp(const MyApp());
+  runApp(MyApp(isLoggedIn: session != null));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool isLoggedIn;
+
+  const MyApp({super.key, required this.isLoggedIn});
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,7 @@ class MyApp extends StatelessWidget {
         scaffoldBackgroundColor: AppColors.background,
         useMaterial3: true,
       ),
-      home: const MainNavigation(),
+      home: isLoggedIn ? const MainNavigation() : const LoginScreen(),
     );
   }
 }
